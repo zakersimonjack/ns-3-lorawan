@@ -7,6 +7,9 @@
  */
 
 #include "adr-component.h"
+#include "end-device-lorawan-mac.h"
+#include "logical-lora-channel-helper.h"
+#include "logical-lora-channel.h"
 #include "ns3/object.h"
 #include "ns3/log.h"
 
@@ -141,9 +144,20 @@ AdrComponent::BeforeSendingReply(Ptr<EndDeviceStatus> status, Ptr<NetworkStatus>
 
             if (newDataRate != SfToDr(spreadingFactor) || newTxPowerDbm != transmissionPowerDbm)
             {
-                // Create a list with mandatory channel indexes
-                int channels[] = {0, 1, 2};
-                std::list<int> enabledChannels(channels, channels + sizeof(channels) / sizeof(int));
+                // Channel mask: every channel the device has enabled. (Upstream
+                // hard-coded {0, 1, 2} — the EU default trio — so the first ADR
+                // request silently shrank any explicit channel plan to three
+                // channels; changed for ms-lora-network-planner. The mask field
+                // holds 16 channels, hence the bound.)
+                std::list<int> enabledChannels;
+                const auto channelArray = status->GetMac()->GetLogicalLoraChannelHelper()->GetRawChannelArray();
+                for (size_t i = 0; i < channelArray.size() && i < 16; i++)
+                {
+                    if (channelArray.at(i) && channelArray.at(i)->IsEnabledForUplink())
+                    {
+                        enabledChannels.push_back(static_cast<int>(i));
+                    }
+                }
 
                 // Repetitions Setting
                 const int rep = 1;
