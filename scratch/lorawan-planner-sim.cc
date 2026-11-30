@@ -15,6 +15,13 @@
  *   CH <idx> <freq_hz>                                uplink channel list
  *   DR <sf> <dr> [<bw_hz>]                            full SF->DR map entry
  *                                                      (bw defaults 125 kHz)
+ *   MP <dr> <max_mac_payload_bytes>                   regional cap on the MAC
+ *                                                      payload a DR may carry
+ *                                                      (default: EU table)
+ *   MDR <dr>           lowest DR a device may use (default 0): ADR backoff
+ *                      stops here and a LinkADRReq below it is refused —
+ *                      e.g. AU915's 400 ms uplink dwell time, or a DR whose
+ *                      payload cap cannot carry the frame
  *   C5 <idx> <freq_hz>                                500 kHz channel list
  *                                                      (SF11/12 devices, US915)
  *   GWC <gw_idx> <freq_hz> [<freq_hz> ...]            this gateway's listen
@@ -203,6 +210,8 @@ main(int argc, char* argv[])
     std::vector<uint32_t> chan500;           // 500 kHz channels (SF11/12)
     std::map<int, int> sfToDr;               // sf -> dr
     std::map<int, uint32_t> drBw;            // dr -> bandwidth Hz
+    std::map<int, uint32_t> maxPayloadByDr;  // dr -> max MAC payload (regional)
+    int minDataRate = 0;                     // lowest DR a device may use
     std::map<int, std::vector<uint32_t>> gwListen;
     bool adrOn = false;
     double shadowSigmaDb = 0.0;
@@ -252,6 +261,15 @@ main(int argc, char* argv[])
                 drBw[dr] = bw;
             }
         }
+        else if (tag == "MP")
+        {
+            int dr;
+            uint32_t maxPayload;
+            ss >> dr >> maxPayload;
+            maxPayloadByDr[dr] = maxPayload;
+        }
+        else if (tag == "MDR")
+            ss >> minDataRate;
         else if (tag == "C5")
         {
             int idx;
@@ -421,9 +439,11 @@ main(int argc, char* argv[])
             Ptr<LogicalLoraChannelHelper> ch = mac->GetLogicalLoraChannelHelper();
             ch->Resize(static_cast<uint8_t>(myChans.size()));
             uint8_t slot = 0;
+            // the channel's DR range starts at the plan's floor: a LinkADRReq
+            // below it is refused by the device, and ADR backoff stops there
             for (uint32_t f : myChans)
             {
-                ch->SetChannel(slot, Create<LogicalLoraChannel>(f, 0, 9));
+                ch->SetChannel(slot, Create<LogicalLoraChannel>(f, static_cast<uint8_t>(minDataRate), 9));
                 slot++;
             }
             for (const auto& sb : subBands)
@@ -453,6 +473,10 @@ main(int argc, char* argv[])
                 if (drBw.count(dr))
                     bwForDr[dr] = drBw.at(dr);
             }
+            // regional caps override the EU table (0 = this DR cannot transmit)
+            for (const auto& [dr, maxMacPayload] : maxPayloadByDr)
+                if (static_cast<size_t>(dr) < maxPayload.size())
+                    maxPayload[static_cast<size_t>(dr)] = static_cast<uint8_t>(maxMacPayload);
             mac->SetSfForDataRate(sfForDr);
             mac->SetBandwidthForDataRate(bwForDr);
             mac->SetMaxMacPayloadForDataRate(maxPayload);

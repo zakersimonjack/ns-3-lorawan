@@ -17,8 +17,14 @@ ns-3（dev 主干）+ LoRaWAN 模块的专用 fork，服务
   - `SimpleGatewayLoraPhy::StartReceive` 频率过滤 — 上游声明了监听列表但从未执行
   - `AdrComponent` 新增 `MarginOffset` 属性 — 上游 ADR 把 SNR 余量吃满、链路贴
     灵敏度悬崖震荡；Semtech 规范应预留保护余量
+  - `EndDeviceLorawanMac::DoExecuteADRBackoff()` — ADR 回退的 DR 下限取自信道的
+    最小 DR，不再无条件回退到 DR0（AU915 的 400 ms 上行驻留时间下 SF11/12 不可用，
+    载荷装不下的 DR 也不能作为回退落点）；同时修复单信道计划回退到底时对
+    第 2/3 个信道的越界访问
 - `scratch/lorawan-planner-sim.cc` — 规划项目的 PDR 仿真程序（信道计划/ADR/
-  阴影衰落/网关去重/丢包原因计数，输入输出格式见源文件头注释）
+  阴影衰落/网关去重/丢包原因计数，输入输出格式见源文件头注释）。其中
+  `MP`（各 DR 的 MAC 载荷上限）与 `MDR`（设备可用的最低 DR）两条指令承载
+  区域限制（AU915/US915 的驻留时间与载荷上限）
 
 ## 构建
 

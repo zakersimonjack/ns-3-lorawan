@@ -19,6 +19,7 @@
 #include "ns3/energy-source-container.h"
 #include "ns3/simulator.h"
 
+#include <algorithm>
 #include <bitset>
 
 namespace ns3
@@ -449,17 +450,34 @@ EndDeviceLorawanMac::DoExecuteADRBackoff(double& txPowerDbm,
         return;
     }
 
-    if (dataRate != 0)
+    // Regional floor: the channel plan may forbid its lowest DRs — e.g. AU915's
+    // 400 ms uplink dwell time rules out SF11/SF12, and a DR whose MAC payload
+    // cap cannot carry the frame is no fallback either. Explicit plans carry
+    // that floor as the channels' minimum DR (the module's default channels
+    // start at DR 0, so EU behavior is unchanged): back off onto it, never past it.
+    uint8_t minDataRate = 0;
+    for (const auto& c : txChannelArray)
+    {
+        if (c)
+        {
+            minDataRate = std::max(minDataRate, c->GetMinimumDataRate());
+        }
+    }
+    if (dataRate > minDataRate)
     {
         dataRate--;
         return;
     }
 
-    // Set nbTrans to 1 and re-enable default channels
+    // Set nbTrans to 1 and re-enable default channels (as many as the plan has)
     nbTrans = 1;
-    txChannelArray.at(0)->EnableForUplink();
-    txChannelArray.at(1)->EnableForUplink();
-    txChannelArray.at(2)->EnableForUplink();
+    for (size_t i = 0; i < std::min<size_t>(3, txChannelArray.size()); i++)
+    {
+        if (txChannelArray.at(i))
+        {
+            txChannelArray.at(i)->EnableForUplink();
+        }
+    }
 }
 
 bool
